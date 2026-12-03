@@ -1,0 +1,15 @@
+node_modules/
+coverage/
+.env
+*.log
+.DS_Store
+
+# banco local
+backend/data/
+
+# Expo / builds
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+*.apk
+*.aab

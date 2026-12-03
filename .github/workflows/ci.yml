@@ -1,0 +1,125 @@
+name: CI
+
+# Roda a pipeline a cada push ou pull request na branch principal
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Back-end (lint + testes)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout do código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Testes com cobertura (Jest + Supertest)
+        run: npm run test:coverage
+
+      - name: Guardar relatório de cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-backend
+          path: backend/coverage/lcov.info
+
+  mobile:
+    name: App (lint + testes + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout do código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint (ESLint + regras do Expo)
+        run: npm run lint
+
+      - name: Testes com cobertura (Jest)
+        run: npm run test:coverage
+
+      - name: Verificar se o app compila (bundle Android)
+        run: npm run build:check
+
+      - name: Guardar relatório de cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-mobile
+          path: mobile/coverage/lcov.info
+
+  docker:
+    name: Docker (build + smoke test)
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - name: Checkout do código-fonte
+        uses: actions/checkout@v4
+
+      - name: Build da imagem
+        run: docker build -t lanche-da-madruga-api:${{ github.sha }} ./backend
+
+      - name: Testar o container (smoke test)
+        run: |
+          docker run -d --name api-teste -p 3333:3333 lanche-da-madruga-api:${{ github.sha }}
+          for i in $(seq 1 20); do
+            curl -fs http://localhost:3333/api/health && exit 0
+            sleep 2
+          done
+          docker logs api-teste
+          exit 1
+
+  sonar:
+    name: SonarQube Cloud
+    runs-on: ubuntu-latest
+    needs: [backend, mobile]
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Checkout do código-fonte
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # histórico completo melhora a análise do Sonar
+
+      - name: Baixar relatórios de cobertura
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cobertura-*
+
+      - name: Ajustar caminhos da cobertura para a raiz do repositório
+        run: |
+          mkdir -p backend/coverage mobile/coverage
+          sed 's#^SF:#SF:backend/#' cobertura-backend/lcov.info > backend/coverage/lcov.info
+          sed 's#^SF:#SF:mobile/#' cobertura-mobile/lcov.info > mobile/coverage/lcov.info
+
+      - name: Análise do código com SonarQube Cloud
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0

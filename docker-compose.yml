@@ -1,0 +1,20 @@
+# Sobe a API com o banco SQLite salvo em um volume:
+#   cp backend/.env.example backend/.env   (só na primeira vez; troque a senha do admin)
+#   docker compose up --build
+services:
+  api:
+    build: ./backend
+    container_name: lanche-da-madruga-api
+    ports:
+      - "3333:3333"
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DB_FILE: /app/data/cardapio.db
+    volumes:
+      - dados_api:/app/data
+    restart: unless-stopped
+
+volumes:
+  dados_api:
